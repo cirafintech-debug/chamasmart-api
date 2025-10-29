@@ -1,0 +1,233 @@
+// Prisma schema for ChamaSmart custom backend
+// Learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  treasurer
+  member
+}
+
+enum TransactionType {
+  deposit
+  withdraw
+}
+
+enum TransactionKind {
+  contribution
+  repayment
+}
+
+model User {
+  id                   String                 @id @default(cuid())
+  email                String                 @unique
+  password             String
+  name                 String?
+  phone                String?
+  address              String?
+  nationalId           String?
+  profileImageUrl      String?
+  profileCompleted     Boolean                @default(false)
+  role                 Role                   @default(member)
+  status               String                 @default("inactive")
+  dateJoined           DateTime               @default(now())
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  // Relations
+  chamasOwned          Chama[]                @relation("ChamaOwner")
+  memberships          Membership[]
+  transactions         Transaction[]
+  memberTransactions   MemberTransaction[]
+  loans                Loan[]
+  contributions        Contribution[]
+  notifications        Notification[]
+  refreshTokens        RefreshToken[]
+  passwordResetTokens  PasswordResetToken[]
+}
+
+model Chama {
+  id           String        @id @default(cuid())
+  name         String
+  description  String?
+  ownerId      String
+  createdAt    DateTime      @default(now())
+
+  // Relations
+  owner        User          @relation("ChamaOwner", fields: [ownerId], references: [id])
+  memberships  Membership[]
+  transactions Transaction[]
+  contributions Contribution[]
+  loans        Loan[]
+
+  @@index([ownerId])
+}
+
+model Membership {
+  userId     String
+  chamaId    String
+  role       Role        @default(member)
+  createdAt  DateTime    @default(now())
+
+  // Relations
+  user       User        @relation(fields: [userId], references: [id])
+  chama      Chama       @relation(fields: [chamaId], references: [id])
+
+  @@id([userId, chamaId])
+  @@index([chamaId])
+}
+
+model Transaction {
+  id         String           @id @default(cuid())
+  chamaId    String
+  userId     String
+  type       TransactionType
+  amount     Decimal          @db.Decimal(14, 2)
+  notes      String?
+  createdAt  DateTime         @default(now())
+
+  // Relations
+  chama      Chama            @relation(fields: [chamaId], references: [id])
+  user       User             @relation(fields: [userId], references: [id])
+
+  @@index([chamaId])
+  @@index([userId])
+}
+
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  // Relations
+  user       User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  // Relations
+  user       User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model MemberTransaction {
+  id         String           @id @default(cuid())
+  memberId   String
+  type       TransactionKind
+  amount     Decimal          @db.Decimal(14, 2)
+  status     String?
+  date       DateTime?
+  method     String?
+  reference  String?
+  loanId     String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  // Relations
+  member     User             @relation(fields: [memberId], references: [id])
+
+  @@index([memberId])
+  @@index([loanId])
+}
+
+model Loan {
+  id             String    @id @default(cuid())
+  memberId       String
+  chamaId        String    // Added for proper filtering
+  principalAmount Decimal   @db.Decimal(14, 2)  // Renamed for clarity
+  amountRepaid   Decimal   @db.Decimal(14, 2) @default(0)
+  remainingBalance Decimal @db.Decimal(14, 2) // Computed field
+  interestRate   Int
+  status         String
+  dateRequested  DateTime  @default(now())
+  dueDate        DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  // Relations
+  member         User      @relation(fields: [memberId], references: [id])
+  chama          Chama     @relation(fields: [chamaId], references: [id])
+
+  @@index([memberId])
+  @@index([chamaId])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String?
+  title     String
+  message   String?
+  date      DateTime? @default(now())
+  read      Boolean   @default(false)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  // Relations
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model Contribution {
+  id             String   @id @default(cuid())
+  memberId       String
+  chamaId        String
+  expectedAmount Decimal  @db.Decimal(14, 2)
+  amountPaid     Decimal  @db.Decimal(14, 2) @default(0)
+  month          String   // Format: YYYY-MM
+  paymentDate    DateTime?
+  paymentMethod  String?
+  status         String   @default("pending") // pending, paid, overdue
+  receiptUrl     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  member         User     @relation(fields: [memberId], references: [id])
+  chama          Chama    @relation(fields: [chamaId], references: [id])
+
+  @@unique([memberId, chamaId, month])
+  @@index([memberId])
+  @@index([chamaId])
+  @@index([month])
+}
+
+model Group {
+  id                     String   @id
+  name                   String?
+  founded                String?
+  registrationNumber     String?
+  monthlyContribution    Int?
+  meetingSchedule        String?
+  description            String?
+  defaultInterestRate    Int?
+  maxLoanDuration        Int?
+  maxLoanAmount          Int?
+  loanApprovalThreshold  String?
+  latePaymentFee         Int?
+  notifications          Json?
+  updatedAt              DateTime @updatedAt
+  createdAt              DateTime @default(now())
+}
